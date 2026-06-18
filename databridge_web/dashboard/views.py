@@ -63,7 +63,7 @@ MODEL_PARAMETER_GROUPS = [
             "et des limites de sécurité."
         ),
         "fields": [
-            {"name": "AI_ENABLE_BUSINESS_RULES", "label": "Activer les règles métier", "type": "boolean", "local_disabled": True},
+            {"name": "AI_ENABLE_BUSINESS_RULES", "label": "Activer les règles métier", "type": "boolean"},
             {"name": "AI_MAX_CANDIDATES", "label": "Candidats maximum transmis à l'IA", "type": "range", "min": 10, "max": 100, "step": 5},
             {"name": "WB_MAX_INDICATORS_PER_DATASET", "label": "Limite indicateurs Banque mondiale (builder/export, sans effet sur l'assistant)", "type": "range", "min": 1, "max": 60, "step": 1},
         ],
