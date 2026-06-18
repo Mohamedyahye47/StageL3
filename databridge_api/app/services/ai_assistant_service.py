@@ -1519,6 +1519,7 @@ def recommend_dataset_local(
     start_year, end_year = _detect_year_range(user_request)
     concepts = _local_concepts_for_intent(local_intent or "general", correction_detectee=correction_detectee)
     keywords = build_search_terms(user_request, [*concepts, local_intent or "general", *exact_codes])
+    # candidats utilisés pour etat_metier/journal, pas pour la sélection affichée (selected_models)
     raw_candidates = search_candidate_indicators(
         db,
         source_id=source.id if source else None,
@@ -1546,7 +1547,7 @@ def recommend_dataset_local(
         text_candidates=raw_candidates,
         search_terms=keywords,
         limit=MAX_CANDIDATES,
-    )
+    ) if AI_ENABLE_BUSINESS_RULES else _governance_passthrough(db, raw_candidates, keywords)
     if not governed.candidates:
         raise ValueError(_no_local_candidate_message(keywords=keywords, exact_codes=exact_codes, source=source))
 

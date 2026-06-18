@@ -49,9 +49,9 @@ MODEL_PARAMETER_GROUPS = [
         ),
         "fields": [
             {"name": "AI_PROVIDER", "label": "Fournisseur IA", "type": "select", "layer": "recommendation"},
-            {"name": "AI_MODEL", "label": "Modèle IA", "type": "select", "layer": "recommendation", "provider_field": "AI_PROVIDER"},
-            {"name": "AI_TEMPERATURE", "label": "Température", "type": "range", "min": 0, "max": 1, "step": 0.1, "value_type": "float"},
-            {"name": "AI_TIMEOUT_SECONDS", "label": "Timeout fournisseur IA", "type": "range", "min": 1, "max": 300, "step": 1},
+            {"name": "AI_MODEL", "label": "Modèle IA", "type": "select", "layer": "recommendation", "provider_field": "AI_PROVIDER", "local_disabled": True},
+            {"name": "AI_TEMPERATURE", "label": "Température", "type": "range", "min": 0, "max": 1, "step": 0.1, "value_type": "float", "local_disabled": True},
+            {"name": "AI_TIMEOUT_SECONDS", "label": "Timeout fournisseur IA", "type": "range", "min": 1, "max": 300, "step": 1, "local_disabled": True},
             {"name": "AI_TARGET_INDICATORS", "label": "Nombre cible d'indicateurs", "type": "range", "min": 1, "max": 20, "step": 1},
         ],
     },
@@ -63,9 +63,9 @@ MODEL_PARAMETER_GROUPS = [
             "et des limites de sécurité."
         ),
         "fields": [
-            {"name": "AI_ENABLE_BUSINESS_RULES", "label": "Activer les règles métier", "type": "boolean"},
+            {"name": "AI_ENABLE_BUSINESS_RULES", "label": "Activer les règles métier", "type": "boolean", "local_disabled": True},
             {"name": "AI_MAX_CANDIDATES", "label": "Candidats maximum transmis à l'IA", "type": "range", "min": 10, "max": 100, "step": 5},
-            {"name": "WB_MAX_INDICATORS_PER_DATASET", "label": "Limite indicateurs Banque mondiale", "type": "range", "min": 1, "max": 60, "step": 1},
+            {"name": "WB_MAX_INDICATORS_PER_DATASET", "label": "Limite indicateurs Banque mondiale (builder/export, sans effet sur l'assistant)", "type": "range", "min": 1, "max": 60, "step": 1},
         ],
     },
 ]
