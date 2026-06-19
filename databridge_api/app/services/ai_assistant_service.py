@@ -1139,7 +1139,7 @@ def _recommend_dataset_validated_with_ai(
         source_id=source.id if source else None,
         keywords=keywords,
         exact_codes=exact_codes,
-        limit=max(MAX_CANDIDATES * 4, MAX_CANDIDATES),
+        limit=MAX_CANDIDATES * 4,
     )
     etapes["recherche_locale"] = {
         "duree_secondes": round(time.perf_counter() - debut, 4),
@@ -1525,7 +1525,7 @@ def recommend_dataset_local(
         source_id=source.id if source else None,
         keywords=keywords,
         exact_codes=exact_codes,
-        limit=max(MAX_CANDIDATES * 4, MAX_CANDIDATES),
+        limit=MAX_CANDIDATES * 4,
     )
     governed = govern_indicator_candidates(
         db,
