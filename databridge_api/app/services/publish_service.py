@@ -51,16 +51,12 @@ WORLD_BANK_DATA_API_BASE = os.getenv("WB_API_BASE", "https://api.worldbank.org/v
 WORLD_BANK_DATA_TIMEOUT = int(os.getenv("WB_DATA_TIMEOUT", os.getenv("WB_API_TIMEOUT", "60")))
 WORLD_BANK_DATA_CONNECT_TIMEOUT = int(os.getenv("WB_DATA_CONNECT_TIMEOUT", os.getenv("WB_API_CONNECT_TIMEOUT", "15")))
 WORLD_BANK_DATA_PAGE_SIZE = max(200, int(os.getenv("WB_DATA_PAGE_SIZE", "2000")))
-PUBLIC_EXPORT_COLUMNS = ["Pays", "Indicateur", "Date", "Valeur", "Unite", "Source"]
-TECHNICAL_EXPORT_COLUMNS = [
+PUBLIC_EXPORT_BASE_COLUMNS = ["Pays", "Date", "Source"]
+TECHNICAL_EXPORT_BASE_COLUMNS = [
     "id_pays",
     "code_pays",
     "nom_pays",
-    "id_indicateur",
-    "code_indicateur",
-    "nom_indicateur",
     "date",
-    "valeur",
 ]
 
 
@@ -918,6 +914,7 @@ def _build_manifest(
     frequency = payload.frequency or _derive_frequency(periodicities)
     csv_path = f"/api/opendata/exports/{context.slug}.csv"
     json_path = f"/api/opendata/exports/{context.slug}.json"
+    indicator_columns = _indicator_metadata_columns(context.indicators)
 
     return {
         "titre": title,
@@ -967,12 +964,16 @@ def _build_manifest(
         "export_schema_mode": EXPORT_SCHEMA_MODE,
         "frequence": frequency,
         "frequency": frequency,
+        "format_donnees": "wide",
+        "data_shape": "wide",
         "nombre_lignes": data_build.row_count,
         "rows_count": data_build.row_count,
         "nombre_valeurs_non_nulles": data_build.non_null_value_count,
         "non_null_value_count": data_build.non_null_value_count,
         "codes_indicateurs_manquants": data_build.missing_indicator_codes,
         "missing_indicator_codes": data_build.missing_indicator_codes,
+        "colonnes_indicateurs": indicator_columns,
+        "indicator_columns": indicator_columns,
         "colonnes_donnees": data_build.columns,
         "data_columns": data_build.columns,
         "fichiers_donnees": [
@@ -1049,8 +1050,8 @@ def _build_dataset_data(
             "Aucune donnee reelle n'a ete trouvee pour cette combinaison pays, indicateurs et plage de dates."
         )
 
-    columns = _export_columns()
-    export_rows = _project_export_rows(rows, columns)
+    columns = _export_columns(context)
+    export_rows = _pivot_export_rows(rows, context=context, columns=columns)
     csv_debut = time.perf_counter()
     csv_text = _rows_to_csv(export_rows, columns)
     csv_duration_seconds = round(time.perf_counter() - csv_debut, 4)
@@ -1061,7 +1062,7 @@ def _build_dataset_data(
     return DatasetDataBuild(
         csv_text=csv_text,
         json_text=json_text,
-        row_count=len(rows),
+        row_count=len(export_rows),
         non_null_value_count=non_null_value_count,
         missing_indicator_codes=missing_indicator_codes,
         columns=columns,
@@ -1118,7 +1119,9 @@ def _enregistrer_mesure_dataset(
             "nombre_indicateurs": nombre_indicateurs,
             "annee_debut": start_date.year,
             "annee_fin": end_date.year,
-            "nombre_lignes_theorique": nombre_indicateurs * nombre_annees,
+            "format_donnees": "wide",
+            "nombre_lignes_theorique": nombre_annees,
+            "nombre_observations_theorique": nombre_indicateurs * nombre_annees,
             "nombre_lignes": data_build.row_count,
             "valeurs_non_nulles": data_build.non_null_value_count,
             "indicateurs_sans_donnees": data_build.missing_indicator_codes,
@@ -1173,10 +1176,11 @@ def _fetch_indicator_rows(
     return rows
 
 
-def _export_columns() -> list[str]:
+def _export_columns(context: ExportContext) -> list[str]:
+    indicator_columns = list(_indicator_column_map(context.indicators).values())
     if EXPORT_SCHEMA_MODE == "technical_debug":
-        return TECHNICAL_EXPORT_COLUMNS
-    return PUBLIC_EXPORT_COLUMNS
+        return [*TECHNICAL_EXPORT_BASE_COLUMNS, *indicator_columns]
+    return [*PUBLIC_EXPORT_BASE_COLUMNS, *indicator_columns]
 
 
 def _project_export_rows(rows: list[dict[str, Any]], columns: list[str]) -> list[dict[str, Any]]:
@@ -1184,6 +1188,123 @@ def _project_export_rows(rows: list[dict[str, Any]], columns: list[str]) -> list
         {column: row.get(column) for column in columns}
         for row in rows
     ]
+
+
+def _pivot_export_rows(
+    rows: list[dict[str, Any]],
+    *,
+    context: ExportContext,
+    columns: list[str],
+) -> list[dict[str, Any]]:
+    indicator_columns = _indicator_column_map(context.indicators)
+    rows_by_date: dict[str, dict[str, Any]] = {}
+
+    for row in rows:
+        date_text = str(row.get("date") or row.get("Date") or "").strip()
+        if not date_text:
+            continue
+
+        wide_row = rows_by_date.setdefault(
+            date_text,
+            _wide_base_row(context=context, date_text=date_text),
+        )
+        indicator_id = _clean_int(row.get("id_indicateur"))
+        column = indicator_columns.get(indicator_id) if indicator_id is not None else None
+        if column is not None:
+            wide_row[column] = row.get("valeur")
+
+    return _project_export_rows(
+        [
+            rows_by_date[date_text]
+            for date_text in sorted(rows_by_date, key=_date_sort_key)
+        ],
+        columns,
+    )
+
+
+def _wide_base_row(*, context: ExportContext, date_text: str) -> dict[str, Any]:
+    if EXPORT_SCHEMA_MODE == "technical_debug":
+        return {
+            "id_pays": context.country.id,
+            "code_pays": context.country.wb_code,
+            "nom_pays": context.country.name,
+            "date": date_text,
+        }
+    return {
+        "Pays": context.country.name,
+        "Date": date_text,
+        "Source": context.source.name,
+    }
+
+
+def _indicator_column_map(indicators: list[Indicator]) -> dict[int, str]:
+    technical = EXPORT_SCHEMA_MODE == "technical_debug"
+    used: set[str] = set()
+    mapping: dict[int, str] = {}
+    for indicator in indicators:
+        if technical:
+            base = f"valeur_{_slug_identifier(indicator.code)}"
+        else:
+            base = _public_indicator_column(indicator)
+        column = _unique_column_name(base, used)
+        used.add(column)
+        mapping[indicator.id] = column
+    return mapping
+
+
+def _indicator_metadata_columns(indicators: list[Indicator]) -> list[dict[str, Any]]:
+    column_by_id = _indicator_column_map(indicators)
+    return [
+        {
+            "id": indicator.id,
+            "code": indicator.code,
+            "name": indicator.name,
+            "unit": indicator.unit or "",
+            "column": column_by_id[indicator.id],
+        }
+        for indicator in indicators
+    ]
+
+
+def _public_indicator_column(indicator: Indicator) -> str:
+    name = str(indicator.name or "").strip()
+    code = str(indicator.code or "").strip()
+    if name and code:
+        return f"{name} ({code})"
+    return name or code or f"indicateur_{indicator.id}"
+
+
+def _slug_identifier(value: str | None) -> str:
+    text = unicodedata.normalize("NFKD", value or "")
+    text = text.encode("ascii", "ignore").decode("ascii")
+    text = re.sub(r"[^a-zA-Z0-9]+", "_", text.lower()).strip("_")
+    return text or "indicateur"
+
+
+def _unique_column_name(base: str, used: set[str]) -> str:
+    candidate = base.strip() or "indicateur"
+    if candidate not in used:
+        return candidate
+    suffix = 2
+    while f"{candidate}_{suffix}" in used:
+        suffix += 1
+    return f"{candidate}_{suffix}"
+
+
+def _date_sort_key(value: str) -> tuple[int, int | str]:
+    try:
+        return (0, int(value))
+    except ValueError:
+        return (1, value)
+
+
+def _clean_int(value: Any) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _fetch_world_bank_paginated(
