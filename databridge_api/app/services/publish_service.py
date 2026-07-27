@@ -58,6 +58,15 @@ TECHNICAL_EXPORT_BASE_COLUMNS = [
     "nom_pays",
     "date",
 ]
+SHORT_COLUMN_REPLACEMENTS = [
+    (r"\btotal\s+des\s+r[ée]serves\b", "Reserves totales"),
+    (r"\bratio\s+capital\s*/\s*actif\s+des\s+banques\b", "Capital bancaire"),
+    (r"\bd[ée]penses\s+de\s+consommation\s+finale\s+des\s+m[ée]nages\b", "Consommation menages"),
+    (r"\bunit[ée]s?\s+de\s+devises?\s+locales?\s+courantes?\b", "devise locale"),
+    (r"\bunit[ée]s?\s+de\s+devises?\s+locales?\s+constantes?\b", "devise locale constante"),
+    (r"\$ ?US\s+courants?", "USD"),
+    (r"\bpourcentage\b", "%"),
+]
 
 
 class PublishError(Exception):
@@ -1259,8 +1268,13 @@ def _indicator_metadata_columns(indicators: list[Indicator]) -> list[dict[str, A
             "id": indicator.id,
             "code": indicator.code,
             "name": indicator.name,
+            "official_name": indicator.name,
+            "nom_officiel": indicator.name,
+            "description": indicator.description or "",
             "unit": indicator.unit or "",
             "column": column_by_id[indicator.id],
+            "short_column": column_by_id[indicator.id],
+            "colonne_courte": column_by_id[indicator.id],
         }
         for indicator in indicators
     ]
@@ -1269,9 +1283,54 @@ def _indicator_metadata_columns(indicators: list[Indicator]) -> list[dict[str, A
 def _public_indicator_column(indicator: Indicator) -> str:
     name = str(indicator.name or "").strip()
     code = str(indicator.code or "").strip()
-    if name and code:
-        return f"{name} ({code})"
-    return name or code or f"indicateur_{indicator.id}"
+    return _short_indicator_column(name=name, code=code, unit=indicator.unit)
+
+
+def _short_indicator_column(*, name: str, code: str, unit: str | None) -> str:
+    clean_name, parenthetical_parts = _split_indicator_label(name, code)
+    label = clean_name or code
+
+    for pattern, replacement in SHORT_COLUMN_REPLACEMENTS:
+        label = re.sub(pattern, replacement, label, flags=re.IGNORECASE)
+
+    label = _normalize_column_words(label)
+    unit_hint = _indicator_unit_hint(unit=unit, parenthetical_parts=parenthetical_parts, name=name)
+    if unit_hint and unit_hint.lower() not in label.lower():
+        label = f"{label} {unit_hint}".strip()
+
+    return label or code or "indicateur"
+
+
+def _split_indicator_label(name: str, code: str) -> tuple[str, list[str]]:
+    parenthetical_parts = re.findall(r"\(([^()]*)\)", name or "")
+    label = name or ""
+    if code:
+        label = re.sub(rf"\s*\({re.escape(code)}\)\s*$", "", label).strip()
+    label = re.sub(r"\([^()]*\)", " ", label)
+    return _normalize_column_words(label), parenthetical_parts
+
+
+def _indicator_unit_hint(*, unit: str | None, parenthetical_parts: list[str], name: str) -> str:
+    text = " ".join([unit or "", name or "", *parenthetical_parts])
+    normalized = _normalize_column_words(text).lower()
+    if "%" in text or "pourcentage" in normalized:
+        return "%"
+    if "us courants" in normalized or "usd" in normalized or "$ us" in normalized:
+        return "USD"
+    if "devises locales constantes" in normalized:
+        return "devise locale constante"
+    if "devises locales courantes" in normalized:
+        return "devise locale"
+    clean_unit = _normalize_column_words(unit or "")
+    return clean_unit if clean_unit and len(clean_unit) <= 24 else ""
+
+
+def _normalize_column_words(value: str) -> str:
+    text = (value or "").replace("\u2019", "'").replace("\u2018", "'")
+    text = re.sub(r"\s*/\s*", "/", text)
+    text = re.sub(r"\s+", " ", text)
+    text = text.strip(" -_,.;:")
+    return text
 
 
 def _slug_identifier(value: str | None) -> str:
